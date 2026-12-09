@@ -65,8 +65,10 @@ git clone https://github.com/M0nkeynaut/claude-trilium-memory.git ~/claude-trili
 ```
 
 ```bash
-mkdir -p ~/.claude/trilium-sync && cp ~/claude-trilium-memory/sync/trilium_claude_sync.py ~/.claude/trilium-sync/
+mkdir -p ~/.claude/trilium-sync && cp ~/claude-trilium-memory/sync/trilium_claude_sync.py ~/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs ~/.claude/trilium-sync/
 ```
+
+Skript und Proxy liegen danach zusammen in `~/.claude/trilium-sync/`. Der geklonte Ordner wird nur noch für Updates gebraucht.
 
 ### Windows
 
@@ -82,6 +84,7 @@ winget install Git.Git
 git clone https://github.com/M0nkeynaut/claude-trilium-memory.git $HOME\claude-trilium-memory
 New-Item -ItemType Directory -Force $HOME\.claude\trilium-sync
 Copy-Item $HOME\claude-trilium-memory\sync\trilium_claude_sync.py $HOME\.claude\trilium-sync\
+Copy-Item $HOME\claude-trilium-memory\proxy\trilium-mcp-proxy.mjs $HOME\.claude\trilium-sync\
 ```
 
 Unter Windows heisst der Befehl `python` statt `python3`. In den Hooks den vollen Pfad mit normalen Schrägstrichen angeben, zum Beispiel `python C:/Users/DEINNAME/.claude/trilium-sync/trilium_claude_sync.py --hook`.
@@ -110,7 +113,7 @@ claude mcp add --scope user --transport http trilium http://192.168.1.20:8080/mc
 Über den Proxy, wenn das Programm nur stdio kann:
 
 ```bash
-claude mcp add --scope user --env TRILIUM_URL=http://192.168.1.20:8080 --env TRILIUM_TOKEN=DEIN_ETAPI_TOKEN trilium -- node ~/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs
+claude mcp add --scope user --env TRILIUM_URL=http://192.168.1.20:8080 --env TRILIUM_TOKEN=DEIN_ETAPI_TOKEN trilium -- node ~/.claude/trilium-sync/trilium-mcp-proxy.mjs
 ```
 
 Wer die Einträge lieber von Hand pflegt, findet Vorlagen in `examples/claude-mcp-http.json` und `examples/claude-mcp-proxy.json`. Ob die Verbindung steht, zeigt `/mcp` in Claude Code.
@@ -145,6 +148,10 @@ Zum Schluss die Hooks in `~/.claude/settings.json` eintragen (Vorlage: `examples
 
 Damit Claude Trilium als Gedächtnis benutzt und den Eingang einsortiert, gehört der Inhalt von `examples/CLAUDE.md-Vorlage.md` in die globale `~/.claude/CLAUDE.md`. Die Ordnernamen lassen sich frei anpassen. Weil das Skript `CLAUDE.md` abgleicht, reicht es, das auf einem Rechner zu tun.
 
+### 5. Mehrere Rechner aktuell halten
+
+Wer Skript und Proxy zusätzlich als Code-Notizen in Trilium ablegt, bekommt Bescheid, sobald ein Rechner eine ältere Fassung hat. Dazu den Inhalt von `trilium_claude_sync.py` in eine Code-Notiz mit dem Label `#claudeSync=script` kopieren, den von `trilium-mcp-proxy.mjs` in eine mit `#claudeSync=proxy`. Weicht die Datei in `~/.claude/trilium-sync/` davon ab, meldet der Hook das beim Session-Start, und `--check` zeigt es ebenfalls an. Ersetzt wird nichts automatisch. Sonst könnte jeder, der in Trilium schreiben darf, Code auf allen Rechnern ausführen.
+
 ## Codex (ChatGPT)
 
 Der MCP-Teil funktioniert mit Codex von OpenAI genauso, denn MCP ist ein offener Standard. Codex bindet HTTP-MCP-Server direkt ein, der Proxy ist dort nicht nötig. Die Vorlage `examples/codex-config.toml` gehört in `~/.codex/config.toml`, das Token liest Codex dann aus der Umgebungsvariable `TRILIUM_TOKEN`. Die Anweisungen aus `examples/CLAUDE.md-Vorlage.md` passen auch für Codex, dort heisst die Datei `~/.codex/AGENTS.md`.
@@ -170,7 +177,7 @@ Trilium 0.108 antwortet beim Schreiben von Notizinhalten über die ETAPI gelegen
 Den Proxy von Hand testen (gibt die Liste der Trilium-Werkzeuge aus):
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | TRILIUM_URL=http://192.168.1.20:8080 TRILIUM_TOKEN=DEIN_ETAPI_TOKEN node ~/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | TRILIUM_URL=http://192.168.1.20:8080 TRILIUM_TOKEN=DEIN_ETAPI_TOKEN node ~/.claude/trilium-sync/trilium-mcp-proxy.mjs
 ```
 
 ## Mitwirkende

@@ -9,7 +9,7 @@ bearer_token_env_var = "TRILIUM_TOKEN"
 # Variante B: ueber den Proxy (stdio). Variante A dann auskommentieren.
 # [mcp_servers.trilium]
 # command = "node"
-# args = ["/home/DEINNAME/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs"]
+# args = ["/home/DEINNAME/.claude/trilium-sync/trilium-mcp-proxy.mjs"]
 #
 # [mcp_servers.trilium.env]
 # TRILIUM_URL = "http://192.168.1.20:8080"

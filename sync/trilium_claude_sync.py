@@ -20,6 +20,10 @@ Einstellungen (die erste gefundene Angabe gilt):
 Ohne root_note sucht das Skript eine Notiz mit dem Label #claudeSync=root
 und legt sonst unter der Trilium-Wurzel eine Notiz "Claude" an.
 
+Liegen in Trilium Code-Notizen mit #claudeSync=script bzw. #claudeSync=proxy,
+meldet das Skript, wenn es selbst oder trilium-mcp-proxy.mjs im selben Ordner
+davon abweicht. Ersetzt wird nichts automatisch.
+
 Aufruf: python trilium_claude_sync.py [--check | --hook | --quiet]
   --check  nur Verbindung und Einstellungen pruefen, nichts schreiben
   --hook   fuer SessionStart: gibt nur Hinweise aus, die Claude sehen soll
@@ -44,6 +48,8 @@ STATE_DIR = CLAUDE_DIR / "trilium-sync"
 STATE_FILE = STATE_DIR / "state.json"
 CONFIG_FILE = STATE_DIR / "config.json"
 LOG_FILE = STATE_DIR / "sync.log"
+SCRIPT_FILE = Path(__file__).resolve()
+PROXY_FILE = SCRIPT_FILE.with_name("trilium-mcp-proxy.mjs")
 HOST = socket.gethostname()
 LABEL = "claudeSync"
 
@@ -346,6 +352,25 @@ def sync_memory(api, inbox, state, notes):
         notes.append(f"{changed} Memory-Datei(en) nach Claude/Sync/Eingang übertragen")
 
 
+def outdated_files(api):
+    """Vergleicht Skript und Proxy mit der Referenzfassung in Trilium, falls es eine gibt.
+
+    Die Referenz sind Code-Notizen mit den Labels #claudeSync=script und #claudeSync=proxy.
+    Abweichungen werden nur gemeldet. Das Skript ersetzt sich nicht selbst, sonst koennte
+    jeder mit Schreibzugriff auf Trilium Code auf allen Rechnern ausfuehren.
+    """
+    found = []
+    for key, path in (("script", SCRIPT_FILE), ("proxy", PROXY_FILE)):
+        note = api.by_key(key)
+        if not note or not path.exists():
+            continue
+        local = norm(path.read_text(encoding="utf-8")).strip()
+        remote = norm(api.content(note["noteId"])).strip()
+        if local != remote:
+            found.append(path.name)
+    return found
+
+
 def pending(api):
     count = 0
     for n in api.search(f"#{LABEL}"):
@@ -390,6 +415,11 @@ def check():
     print(f"Lokale CLAUDE.md: {'vorhanden' if CLAUDE_MD.exists() else 'keine'}")
     print(f"Memory-Dateien:   {len(memory_files())}")
     print(f"Offen im Eingang: {pending(api)}")
+    outdated = outdated_files(api)
+    if outdated:
+        print(f"Referenzfassung:  weicht ab bei {', '.join(outdated)}")
+    elif api.by_key("script") or api.by_key("proxy"):
+        print("Referenzfassung:  lokale Dateien stimmen überein")
     return 0
 
 
@@ -404,6 +434,7 @@ def run(hook, quiet):
         sync_memory(api, inbox, state, notes)
         save_state(state)
         open_items = pending(api)
+        outdated = [] if quiet else outdated_files(api)
     except Exception as e:  # ein Hook darf die Session nie blockieren
         log(f"FEHLER: {e}")
         if not quiet:
@@ -413,6 +444,9 @@ def run(hook, quiet):
         log(n)
     if quiet:
         return 0
+    if outdated:
+        notes.append(f"{', '.join(outdated)} weicht von der Referenzfassung in Claude/Sync ab "
+                     f"und sollte aktualisiert werden")
     if hook:
         if notes:
             print("Trilium-Sync: " + "; ".join(notes) + ".")
