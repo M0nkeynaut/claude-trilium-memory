@@ -1,0 +1,16 @@
+# Auszug fuer ~/.codex/config.toml (Codex CLI von OpenAI)
+
+# Variante A: direkt per HTTP. Codex kann Streamable HTTP selbst,
+# der Token kommt aus der Umgebungsvariable TRILIUM_TOKEN.
+[mcp_servers.trilium]
+url = "http://192.168.1.20:8080/mcp"
+bearer_token_env_var = "TRILIUM_TOKEN"
+
+# Variante B: ueber den Proxy (stdio). Variante A dann auskommentieren.
+# [mcp_servers.trilium]
+# command = "node"
+# args = ["/home/DEINNAME/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs"]
+#
+# [mcp_servers.trilium.env]
+# TRILIUM_URL = "http://192.168.1.20:8080"
+# TRILIUM_TOKEN = "DEIN_ETAPI_TOKEN"

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "trilium": {
+      "command": "node",
+      "args": ["/home/DEINNAME/claude-trilium-memory/proxy/trilium-mcp-proxy.mjs"],
+      "env": {
+        "TRILIUM_URL": "http://192.168.1.20:8080",
+        "TRILIUM_TOKEN": "DEIN_ETAPI_TOKEN"
+      }
+    }
+  }
+}
