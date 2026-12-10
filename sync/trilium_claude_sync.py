@@ -11,12 +11,22 @@
 
 Nur Standardbibliothek, laeuft unter Windows, Linux und macOS (Python 3.8+).
 
+Weitere Claude-Instanz (CLAUDE_CONFIG_DIR):
+  Ist CLAUDE_CONFIG_DIR gesetzt (z. B. ~/.claude-arbeit), gilt dieser Ordner statt
+  ~/.claude. Die Memory-Dateien landen dann unter "Gedaechtnis von <Rechner> (<Profil>)",
+  das Profil ist der Ordnername ohne ".claude-" (also "arbeit"). Zustand und Log liegen
+  in <CLAUDE_CONFIG_DIR>/trilium-sync/. Ist <CLAUDE_CONFIG_DIR>/CLAUDE.md nur eine
+  Verknuepfung auf ~/.claude/CLAUDE.md, gleicht sie diese Instanz nicht ab, das erledigt
+  die Standardinstanz. Ohne CLAUDE_CONFIG_DIR ist alles wie gehabt.
+
 Einstellungen (die erste gefundene Angabe gilt):
   1. Umgebungsvariablen TRILIUM_URL, TRILIUM_TOKEN, TRILIUM_ROOT_NOTE
      (TRILIUM_URL darf mehrere Adressen mit Komma getrennt enthalten)
-  2. ~/.claude/trilium-sync/config.json mit "url", "token", "root_note"
-  3. der MCP-Eintrag "trilium" in ~/.claude.json oder ~/.claude/.mcp.json
+  2. <Claude-Ordner>/trilium-sync/config.json mit "url", "token", "root_note"
+  3. der MCP-Eintrag "trilium" in ~/.claude.json oder <Claude-Ordner>/.mcp.json
      (entweder "env" mit TRILIUM_URL/TRILIUM_TOKEN oder "url" mit Header "Authorization")
+     Mit CLAUDE_CONFIG_DIR zuerst <CLAUDE_CONFIG_DIR>/.claude.json und .mcp.json,
+     danach die Dateien der Standardinstanz.
 Ohne root_note sucht das Skript eine Notiz mit dem Label #claudeSync=root
 und legt sonst unter der Trilium-Wurzel eine Notiz "Claude" an.
 
@@ -42,7 +52,31 @@ import urllib.request
 from pathlib import Path
 
 HOME = Path.home()
-CLAUDE_DIR = HOME / ".claude"
+DEFAULT_DIR = HOME / ".claude"
+
+
+def claude_dir():
+    """Claude-Ordner dieser Instanz: CLAUDE_CONFIG_DIR, sonst ~/.claude."""
+    env = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    return Path(env).expanduser() if env else DEFAULT_DIR
+
+
+def same_path(a, b):
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
+def profile_name(path):
+    """Kurzname einer zusaetzlichen Instanz: ~/.claude-arbeit -> "arbeit"."""
+    name = re.sub(r"^\.?claude[-_.]?", "", path.name, flags=re.IGNORECASE)
+    return name or path.name.lstrip(".") or "profil"
+
+
+CLAUDE_DIR = claude_dir()
+IS_DEFAULT = same_path(CLAUDE_DIR, DEFAULT_DIR)
+PROFILE = None if IS_DEFAULT else profile_name(CLAUDE_DIR)
 CLAUDE_MD = CLAUDE_DIR / "CLAUDE.md"
 STATE_DIR = CLAUDE_DIR / "trilium-sync"
 STATE_FILE = STATE_DIR / "state.json"
@@ -51,6 +85,10 @@ LOG_FILE = STATE_DIR / "sync.log"
 SCRIPT_FILE = Path(__file__).resolve()
 PROXY_FILE = SCRIPT_FILE.with_name("trilium-mcp-proxy.mjs")
 HOST = socket.gethostname()
+# Unter diesem Namen erscheint die Instanz in Trilium. Die Schluessel der
+# Standardinstanz bleiben unveraendert, damit vorhandene Notizen weiter passen.
+SOURCE = HOST if IS_DEFAULT else f"{HOST} ({PROFILE})"
+SOURCE_KEY = HOST if IS_DEFAULT else f"{HOST}@{PROFILE}"
 LABEL = "claudeSync"
 
 
@@ -107,9 +145,36 @@ def base_url(url):
     return re.sub(r"/(mcp|sse)/?$", "", url.strip().rstrip("/"))
 
 
+def unique(paths):
+    seen, result = set(), []
+    for p in paths:
+        if p not in seen:
+            seen.add(p)
+            result.append(p)
+    return result
+
+
+def config_files():
+    """config.json dieser Instanz, danach die der Standardinstanz."""
+    return unique([CONFIG_FILE, DEFAULT_DIR / "trilium-sync" / "config.json"])
+
+
+def mcp_files():
+    """Claude-Konfigurationsdateien, in denen der MCP-Eintrag stehen kann.
+
+    Mit CLAUDE_CONFIG_DIR legt Claude Code seine .claude.json in diesem Ordner ab.
+    Die Dateien der Standardinstanz dienen als Rueckfall, der Token ist derselbe.
+    """
+    paths = []
+    if os.environ.get("CLAUDE_CONFIG_DIR", "").strip():
+        paths += [CLAUDE_DIR / ".claude.json", CLAUDE_DIR / ".mcp.json"]
+    paths += [HOME / ".claude.json", DEFAULT_DIR / ".mcp.json"]
+    return unique(paths)
+
+
 def mcp_entries():
     """Liefert die MCP-Eintraege "trilium" aus den Claude-Konfigurationsdateien."""
-    for path in (HOME / ".claude.json", CLAUDE_DIR / ".mcp.json"):
+    for path in mcp_files():
         data = read_json(path)
         entry = (data.get("mcpServers") or {}).get("trilium")
         if entry:
@@ -130,17 +195,19 @@ def find_config():
         sources.append("Token aus Umgebungsvariable")
     root = os.environ.get("TRILIUM_ROOT_NOTE") or None
 
-    cfg = read_json(CONFIG_FILE)
-    if cfg:
+    for cfg_file in config_files():
+        cfg = read_json(cfg_file)
+        if not cfg:
+            continue
         cfg_urls = cfg.get("url") or []
         if isinstance(cfg_urls, str):
             cfg_urls = [cfg_urls]
         if cfg_urls and not urls:
             urls += [base_url(u) for u in cfg_urls]
-            sources.append(f"Adresse aus {CONFIG_FILE}")
+            sources.append(f"Adresse aus {cfg_file}")
         if cfg.get("token") and not token:
             token = strip_bearer(cfg["token"])
-            sources.append(f"Token aus {CONFIG_FILE}")
+            sources.append(f"Token aus {cfg_file}")
         root = root or cfg.get("root_note") or None
 
     for path, entry in mcp_entries():
@@ -282,7 +349,18 @@ def structure(api, root_id):
     return sync, inbox
 
 
+def claude_md_shared():
+    """True, wenn CLAUDE.md dieser Instanz dieselbe Datei wie die der Standardinstanz ist.
+
+    Dann gleicht nur die Standardinstanz ab. So wird CLAUDE.md nicht doppelt
+    synchronisiert und die Verknuepfung bleibt unangetastet.
+    """
+    return not IS_DEFAULT and CLAUDE_MD.exists() and same_path(CLAUDE_MD, DEFAULT_DIR / "CLAUDE.md")
+
+
 def sync_claude_md(api, sync, inbox, state, notes):
+    if claude_md_shared():
+        return
     local = norm(CLAUDE_MD.read_text(encoding="utf-8")) if CLAUDE_MD.exists() else None
     gnote, created = api.ensure("global", sync["noteId"], "CLAUDE.md (global)", content=local or "")
     if created:
@@ -304,7 +382,8 @@ def sync_claude_md(api, sync, inbox, state, notes):
         api.set_content(gnote["noteId"], local)
         notes.append("lokale Änderungen an CLAUDE.md nach Trilium übertragen")
     else:
-        api.create(inbox["noteId"], f"CLAUDE.md von {HOST} ({stamp})", local, f"conflict:{HOST}:{stamp}")
+        api.create(inbox["noteId"], f"CLAUDE.md von {SOURCE} ({stamp})", local,
+                   f"conflict:{SOURCE_KEY}:{stamp}")
         write_text(CLAUDE_MD.with_name(f"CLAUDE.md.bak-{stamp}"), local)
         write_text(CLAUDE_MD, remote)
         notes.append(f"CLAUDE.md-Konflikt: lokale Fassung liegt in Claude/Sync/Eingang, "
@@ -337,9 +416,9 @@ def sync_memory(api, inbox, state, notes):
         if hashes.get(rel) == h:
             continue
         if host_note is None:
-            host_note, _ = api.ensure(f"memhost:{HOST}", inbox["noteId"], f"Gedächtnis von {HOST}",
-                                      ntype="text", content=f"<p>Lokale Memory-Dateien von {HOST}.</p>")
-        key = f"mem:{HOST}:{rel}"
+            host_note, _ = api.ensure(f"memhost:{SOURCE_KEY}", inbox["noteId"], f"Gedächtnis von {SOURCE}",
+                                      ntype="text", content=f"<p>Lokale Memory-Dateien von {SOURCE}.</p>")
+        key = f"mem:{SOURCE_KEY}:{rel}"
         note = api.by_key(key)
         if note:
             api.set_content(note["noteId"], text)
@@ -387,6 +466,7 @@ def check():
     """Prueft Einstellungen und Verbindung, ohne etwas zu schreiben."""
     token, urls, root_id, sources = find_config()
     print(f"Rechnername:      {HOST}")
+    print(f"Claude-Ordner:    {CLAUDE_DIR}" + ("" if IS_DEFAULT else f" (Profil '{PROFILE}')"))
     print(f"Adressen:         {', '.join(urls) or '(keine)'}")
     print(f"Token:            {'gefunden' if token else 'FEHLT'}")
     for s in sources:
@@ -412,7 +492,10 @@ def check():
                   f"'{root['title']}' ({root['noteId']}) angelegt")
         else:
             print("Ordner Sync:      wird beim ersten Abgleich unter einer neuen Notiz 'Claude' angelegt")
-    print(f"Lokale CLAUDE.md: {'vorhanden' if CLAUDE_MD.exists() else 'keine'}")
+    if claude_md_shared():
+        print("Lokale CLAUDE.md: Verknüpfung auf ~/.claude/CLAUDE.md, gleicht die Standardinstanz ab")
+    else:
+        print(f"Lokale CLAUDE.md: {'vorhanden' if CLAUDE_MD.exists() else 'keine'}")
     print(f"Memory-Dateien:   {len(memory_files())}")
     print(f"Offen im Eingang: {pending(api)}")
     outdated = outdated_files(api)

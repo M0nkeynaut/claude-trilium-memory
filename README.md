@@ -36,6 +36,7 @@ Claude                              Wurzelnotiz (Label #claudeSync=root)
    ├─ CLAUDE.md (global)            die gemeinsame CLAUDE.md
    └─ Eingang
       ├─ Gedächtnis von <Rechner>   Memory-Dateien eines Rechners
+      ├─ Gedächtnis von <Rechner> (<Profil>)   dasselbe für eine weitere Instanz
       └─ CLAUDE.md von <Rechner>    nur bei Konflikten
 ```
 
@@ -148,7 +149,32 @@ Zum Schluss die Hooks in `~/.claude/settings.json` eintragen (Vorlage: `examples
 
 Damit Claude Trilium als Gedächtnis benutzt und den Eingang einsortiert, gehört der Inhalt von `examples/CLAUDE.md-Vorlage.md` in die globale `~/.claude/CLAUDE.md`. Die Ordnernamen lassen sich frei anpassen. Weil das Skript `CLAUDE.md` abgleicht, reicht es, das auf einem Rechner zu tun.
 
-### 5. Mehrere Rechner aktuell halten
+### 5. Mehrere Claude-Instanzen auf einem Rechner
+
+Claude Code kann mit `CLAUDE_CONFIG_DIR` einen anderen Einstellungsordner als `~/.claude` verwenden, zum Beispiel für ein zweites Konto. Ein Startskript dafür sieht etwa so aus:
+
+```sh
+#!/bin/sh
+export CLAUDE_CONFIG_DIR="$HOME/.claude-arbeit"
+exec claude "$@"
+```
+
+Das Sync-Skript beachtet die Variable. Läuft es als Hook in so einer Instanz, gilt:
+
+- Es lädt die Memory-Dateien aus `<CLAUDE_CONFIG_DIR>/projects/*/memory/*.md` hoch, und zwar unter „Gedächtnis von <Rechner> (<Profil>)“. Das Profil ist der Ordnername ohne `.claude-`, aus `~/.claude-arbeit` wird also „arbeit“.
+- Adresse und Token sucht es zuerst in `<CLAUDE_CONFIG_DIR>/trilium-sync/config.json`, `<CLAUDE_CONFIG_DIR>/.claude.json` und `<CLAUDE_CONFIG_DIR>/.mcp.json`, danach in den Dateien der normalen Instanz.
+- Zustand und Log liegen getrennt in `<CLAUDE_CONFIG_DIR>/trilium-sync/` (`state.json`, `sync.log`).
+- Ist `<CLAUDE_CONFIG_DIR>/CLAUDE.md` eine Verknüpfung auf `~/.claude/CLAUDE.md`, gleicht diese Instanz sie nicht ab. Das erledigt die normale Instanz, und die Verknüpfung bleibt erhalten. Ist es eine eigene Datei, wird sie wie gewohnt mit „CLAUDE.md (global)“ abgeglichen.
+
+Das Skript selbst bleibt in `~/.claude/trilium-sync/`. Die Hooks in `<CLAUDE_CONFIG_DIR>/settings.json` rufen dieselbe Datei auf wie die normale Instanz. Ohne `CLAUDE_CONFIG_DIR` ändert sich nichts.
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-arbeit python3 ~/.claude/trilium-sync/trilium_claude_sync.py --check
+```
+
+Unter Windows (PowerShell) setzt man die Variable mit `$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-arbeit"` vor dem Aufruf.
+
+### 6. Mehrere Rechner aktuell halten
 
 Wer Skript und Proxy zusätzlich als Code-Notizen in Trilium ablegt, bekommt Bescheid, sobald ein Rechner eine ältere Fassung hat. Dazu den Inhalt von `trilium_claude_sync.py` in eine Code-Notiz mit dem Label `#claudeSync=script` kopieren, den von `trilium-mcp-proxy.mjs` in eine mit `#claudeSync=proxy`. Weicht die Datei in `~/.claude/trilium-sync/` davon ab, meldet der Hook das beim Session-Start, und `--check` zeigt es ebenfalls an. Ersetzt wird nichts automatisch. Sonst könnte jeder, der in Trilium schreiben darf, Code auf allen Rechnern ausführen.
 
@@ -168,7 +194,7 @@ Das Sync-Skript ist auf Claude Code zugeschnitten. Es kennt nur `~/.claude/CLAUD
 
 ## Fehlersuche
 
-`--check` zeigt, woher das Skript Adresse und Token nimmt, ob der Server antwortet und wie viele Einträge im Eingang offen sind. Fehler aus den Hooks stehen in `~/.claude/trilium-sync/sync.log`.
+`--check` zeigt, woher das Skript Adresse und Token nimmt, ob der Server antwortet und wie viele Einträge im Eingang offen sind. Fehler aus den Hooks stehen in `~/.claude/trilium-sync/sync.log`, bei einer weiteren Instanz in `<CLAUDE_CONFIG_DIR>/trilium-sync/sync.log`.
 
 HTTP 401 bedeutet, dass das Token falsch ist oder in Trilium gelöscht wurde. Der Proxy gibt das als Fehlermeldung an Claude weiter.
 
@@ -191,4 +217,4 @@ MIT, siehe [LICENSE](LICENSE).
 
 ## In English
 
-Shared memory for Claude Code across several computers, stored in TriliumNext. `proxy/` connects stdio-only MCP clients to Trilium's built-in HTTP MCP server (Node.js, no dependencies). `sync/` keeps `~/.claude/CLAUDE.md` identical on all machines and uploads Claude's local memory files to an inbox note, where a Claude session merges them into your own folders (Python, standard library only). Configure it with `TRILIUM_URL` and `TRILIUM_TOKEN` (an ETAPI token) and test with `python3 trilium_claude_sync.py --check`. The MCP part works with OpenAI Codex as well. Code comments and documentation are in German.
+Shared memory for Claude Code across several computers, stored in TriliumNext. `proxy/` connects stdio-only MCP clients to Trilium's built-in HTTP MCP server (Node.js, no dependencies). `sync/` keeps `~/.claude/CLAUDE.md` identical on all machines and uploads Claude's local memory files to an inbox note, where a Claude session merges them into your own folders (Python, standard library only). It honours `CLAUDE_CONFIG_DIR`, so a second Claude Code profile on the same machine uploads its memory files separately. Configure it with `TRILIUM_URL` and `TRILIUM_TOKEN` (an ETAPI token) and test with `python3 trilium_claude_sync.py --check`. The MCP part works with OpenAI Codex as well. Code comments and documentation are in German.
